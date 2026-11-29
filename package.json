@@ -1,6 +1,6 @@
 {
   "name": "exponential-cli",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "description": "The Exponential command line: actions, projects, OKRs, tickets, decisions, meetings and time, with JSON output for scripts and AI agents",
   "type": "module",
   "bin": {
