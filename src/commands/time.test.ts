@@ -219,6 +219,23 @@ describe('time log --from-file', () => {
   });
 });
 
+describe('time log placementConfidence (ADR-0088)', () => {
+  it('a --from-file entry may carry placementConfidence, lower-cased and passed through', () => {
+    const [item] = parseBatchFile('[{"actionId":"a1","startedAt":"2026-11-28T09:00:00Z","endedAt":"2026-11-28T09:30:00Z","placementConfidence":"HIGH"}]');
+    expect(batchItemToInput(item!, 0, {}).placementConfidence).toBe('high');
+  });
+
+  it('falls back to the --placement-confidence default', () => {
+    const [item] = parseBatchFile('[{"actionId":"a1","startedAt":"2026-11-28T09:00:00Z","endedAt":"2026-11-28T09:30:00Z"}]');
+    expect(batchItemToInput(item!, 0, { placementConfidence: 'medium' }).placementConfidence).toBe('medium');
+  });
+
+  it('rejects an unknown confidence level', () => {
+    const [item] = parseBatchFile('[{"actionId":"a1","startedAt":"2026-11-28T09:00:00Z","endedAt":"2026-11-28T09:30:00Z","placementConfidence":"sure"}]');
+    expect(() => batchItemToInput(item!, 0, {})).toThrow(/Invalid placement confidence/);
+  });
+});
+
 describe('time list', () => {
   it('lists a day with status and totals', async () => {
     const { list } = makeClient();

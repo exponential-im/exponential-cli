@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { segmentConversation, type ConversationMessage, type TimeEntrySource, type TimeEntryStatus, type TimeLogInput } from 'exponential-sdk';
+import { segmentConversation, type ConversationMessage, type PlacementConfidence, type TimeEntrySource, type TimeEntryStatus, type TimeLogInput } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
 import { readText, parseDate } from '../utils/input.js';
@@ -26,6 +26,7 @@ interface GlobalOptions {
 type LogSource = Exclude<TimeEntrySource, 'plugin'>;
 const SOURCES: LogSource[] = ['manual', 'claude-desktop', 'agent-run'];
 const STATUSES: TimeEntryStatus[] = ['PROPOSED', 'CONFIRMED'];
+const CONFIDENCES: PlacementConfidence[] = ['high', 'medium', 'low'];
 
 /**
  * The thing nobody guesses: with an external-agent key an entry is OWNED by
@@ -52,6 +53,14 @@ function parseStatus(value: string): TimeEntryStatus {
   return upper;
 }
 
+function parseConfidence(value: string): PlacementConfidence {
+  const lower = value.toLowerCase() as PlacementConfidence;
+  if (!CONFIDENCES.includes(lower)) {
+    throw new Error(`Invalid placement confidence "${value}". Use one of: ${CONFIDENCES.join(', ')}.`);
+  }
+  return lower;
+}
+
 /** One entry in a `--from-file` batch, in JSON. `from`/`to`/`ref`/`action` mirror the flags. */
 interface BatchItem {
   actionId?: unknown;
@@ -65,6 +74,7 @@ interface BatchItem {
   sourceRef?: unknown;
   ref?: unknown;
   note?: unknown;
+  placementConfidence?: unknown;
 }
 
 /** Every key a `--from-file` entry may carry; anything else is a typo. */
@@ -80,6 +90,7 @@ const BATCH_ITEM_KEYS = new Set<keyof BatchItem>([
   'sourceRef',
   'ref',
   'note',
+  'placementConfidence',
 ]) as Set<string>;
 
 export function parseBatchFile(raw: string): BatchItem[] {
@@ -145,6 +156,7 @@ export function batchItemToInput(
   }
   const source = optionalString(item.source, 'source', index);
   const status = optionalString(item.status, 'status', index);
+  const confidence = optionalString(item.placementConfidence, 'placementConfidence', index);
   return {
     actionId,
     startedAt,
@@ -153,6 +165,8 @@ export function batchItemToInput(
     status: status !== undefined ? parseStatus(status) : defaults.status,
     sourceRef: optionalString(item.sourceRef ?? item.ref, 'sourceRef', index) ?? defaults.sourceRef,
     note: optionalString(item.note, 'note', index) ?? defaults.note,
+    placementConfidence:
+      confidence !== undefined ? parseConfidence(confidence) : defaults.placementConfidence,
   };
 }
 
@@ -178,6 +192,10 @@ export function createTimeCommand(): Command {
     .option('--status <status>', 'PROPOSED or CONFIRMED (ignored under an agent key: always PROPOSED)')
     .option('--ref <sourceRef>', 'Idempotency key, e.g. claude-session:<sessionId>#<segment>')
     .option('--note <text>', 'One line shown in the day view and list row')
+    .option(
+      '--placement-confidence <level>',
+      `${CONFIDENCES.join(', ')}: how sure the writer is of the Action; only high can auto-confirm (owner opt-in)`,
+    )
     .option('--from-file <path>', 'Bulk log from a JSON array of entries ("-" = stdin)')
     .action(
       async (
@@ -189,6 +207,7 @@ export function createTimeCommand(): Command {
           status?: string;
           ref?: string;
           note?: string;
+          placementConfidence?: string;
           fromFile?: string;
         },
         cmd: Command,
@@ -204,6 +223,9 @@ export function createTimeCommand(): Command {
             status: options.status ? parseStatus(options.status) : undefined,
             sourceRef: options.ref,
             note: options.note,
+            placementConfidence: options.placementConfidence
+              ? parseConfidence(options.placementConfidence)
+              : undefined,
           };
           const client = getClient();
 
