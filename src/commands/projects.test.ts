@@ -26,6 +26,7 @@ function makeClient(options: { project?: Record<string, unknown> } = {}) {
   const calls = {
     list: vi.fn().mockResolvedValue([makeProject()]),
     get: vi.fn().mockResolvedValue(options.project ?? makeProject()),
+    create: vi.fn().mockResolvedValue(makeProject({ id: 'p2', name: 'Launch' })),
     update: vi.fn().mockResolvedValue(makeProject()),
     deleteProject: vi.fn().mockResolvedValue(makeProject()),
     workspaceList: vi
@@ -36,6 +37,7 @@ function makeClient(options: { project?: Record<string, unknown> } = {}) {
     projects: {
       list: calls.list,
       get: calls.get,
+      create: calls.create,
       update: calls.update,
       delete: calls.deleteProject,
     },
@@ -231,5 +233,57 @@ describe('projects delete', () => {
 
     expect(calls.deleteProject).toHaveBeenCalledWith('p1');
     expect(jsonFromLog(log)).toMatchObject({ deleted: true, actionsDeleted: 1 });
+  });
+});
+
+describe('projects create', () => {
+  it('files the project in the named workspace, resolving a slug', async () => {
+    const calls = makeClient();
+
+    await run(['create', '--name', 'Launch', '--workspace', 'clear', '--priority', 'HIGH']);
+
+    expect(calls.create).toHaveBeenCalledWith({
+      name: 'Launch',
+      description: undefined,
+      workspaceId: 'ws1',
+      status: undefined,
+      priority: 'HIGH',
+      productId: undefined,
+      driId: undefined,
+    });
+  });
+
+  it('creates a personal project with --personal, skipping workspace lookup', async () => {
+    const calls = makeClient();
+
+    await run(['create', '--name', 'Launch', '--personal']);
+
+    expect(calls.workspaceList).not.toHaveBeenCalled();
+    expect(calls.create.mock.calls[0]![0]).toMatchObject({ name: 'Launch', workspaceId: undefined });
+  });
+
+  it('rejects --workspace with --personal', async () => {
+    const calls = makeClient();
+
+    await run(['create', '--name', 'Launch', '--personal', '--workspace', 'clear']);
+
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid priority before calling the server', async () => {
+    const calls = makeClient();
+
+    await run(['create', '--name', 'Launch', '--personal', '--priority', 'URGENT']);
+
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
+  it('prints the created project as JSON', async () => {
+    makeClient();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await run(['create', '--name', 'Launch', '--personal', '--json']);
+
+    expect(jsonFromLog(log)).toMatchObject({ id: 'p2', name: 'Launch' });
   });
 });

@@ -108,6 +108,66 @@ export function createProjectsCommand(): Command {
     });
 
   projects
+    .command('create')
+    .description(
+      'Create a project. Filed in --workspace, or your default workspace when ' +
+        'omitted; --personal creates it outside any workspace.',
+    )
+    .requiredOption('-n, --name <name>', 'Project name')
+    .option('-d, --description <text>', 'Description')
+    .option('--workspace <slug|id>', 'Workspace slug or CUID (default: your default workspace)')
+    .option('--personal', 'Create a personal project with no workspace')
+    .option('--status <status>', `Status: ${PROJECT_STATUSES.join(', ')} (default ACTIVE)`)
+    .option('--priority <priority>', `Priority: ${PROJECT_PRIORITIES.join(', ')} (default NONE)`)
+    .option('--product <cuid>', 'Product to file the project under (same workspace)')
+    .option('--dri <userId>', 'Directly responsible individual')
+    .action(
+      async (
+        options: {
+          name: string;
+          description?: string;
+          workspace?: string;
+          personal?: boolean;
+          status?: string;
+          priority?: string;
+          product?: string;
+          dri?: string;
+        },
+        cmd: Command,
+      ) => {
+        const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+        const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+        try {
+          if (options.personal && options.workspace) {
+            throw new Error('Pass either --workspace or --personal, not both.');
+          }
+          const status = validateProjectStatus(options.status);
+          const priority = validateProjectPriority(options.priority);
+          const client = getClient();
+          const workspaceId = options.personal
+            ? undefined
+            : await resolveWorkspaceId(client, options.workspace);
+          const created = await client.projects.create({
+            name: options.name,
+            description: options.description,
+            workspaceId,
+            status,
+            priority,
+            productId: options.product,
+            driId: options.dri,
+          });
+          if (useJson) outputProjectJson(created);
+          else {
+            console.log('\n✓ Project created');
+            outputProjectPretty(created);
+          }
+        } catch (error) {
+          handleError(error, useJson);
+        }
+      },
+    );
+
+  projects
     .command('update')
     .description(
       'Update a project. Only the fields you pass are written; the rest are read ' +

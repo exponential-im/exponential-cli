@@ -432,6 +432,10 @@ exponential projects list --workspace clear
 # One project, with its objectives, key results, DRI and actions
 exponential projects get <cuid|slug>
 
+# Create — in --workspace (default: your default workspace), or --personal
+exponential projects create --name "KR support" --workspace clear --priority HIGH
+exponential projects create --name "Side quest" --personal
+
 # Partial update — unnamed fields are preserved
 exponential projects update --id <cuid> --name "KR support" --status COMPLETED
 exponential projects update --id <cuid> --product none
