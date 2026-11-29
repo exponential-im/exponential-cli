@@ -465,6 +465,52 @@ exponential features stories update --id <story-cuid> --i-want "..." [--scope <s
 exponential features stories rm --id <story-cuid>
 ```
 
+### Ticket label rules
+
+A label rule adds a label to each ticket whose repo, epic, type or product
+matches. Rules run when a ticket is created, and again when its PR, epic, type
+or product changes. Rules only add labels. They never remove one.
+
+Any member can list rules. Only workspace owners and admins can change them.
+Other accounts get: "Only workspace owners and admins can change label rules."
+
+```bash
+exponential labels rules list --workspace clear [--json]
+exponential labels rules add --workspace clear --kind REPO --match CLEAR-Initiative/clear-api --label clear-api
+exponential labels rules delete --id <rule-id>   # tickets keep their labels
+
+# Make the workspace's rules match a file
+exponential labels rules apply --workspace clear --file rules.yaml --dry-run
+exponential labels rules apply --workspace clear --file rules.yaml [--prune]
+```
+
+| `--kind` | `--match` |
+|---|---|
+| `REPO` | `owner/name`, or a GitHub URL |
+| `EPIC` | an epic name or id |
+| `TYPE` | a ticket type, in any case |
+| `PRODUCT` | a product name, slug or id |
+
+`--label` takes a label name, slug or id. A name that matches no label, or
+more than one, stops the command.
+
+The rules file is YAML:
+
+```yaml
+rules:
+  - { kind: REPO, match: CLEAR-Initiative/clear-api, label: clear-api }
+  - { kind: TYPE, match: BUG, label: bug }
+  - { kind: EPIC, match: cmwnzkksl0001k20766kzfmny, label: Reliability }
+```
+
+`apply`:
+
+- Resolves every rule first. If one rule fails, it writes nothing.
+- Adds the rules that are missing. It leaves the rules that exist.
+- Lists the rules that are not in the file. It deletes them only with `--prune`.
+- Writes nothing with `--dry-run`.
+- Is safe to run again: a second run adds nothing.
+
 ### Pages
 
 Knowledge pages (strategy, vision, PRDs, specs). Reads are Markdown-only by default (the

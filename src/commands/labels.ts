@@ -5,6 +5,7 @@ import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
 import { resolveWorkspaceId } from '../utils/resolve.js';
 import { shouldUseJson } from '../utils/output.js';
+import { createLabelRulesCommand } from './labelRules.js';
 
 interface GlobalOptions {
   json?: boolean;
@@ -238,6 +239,8 @@ export function createLabelsCommand(): Command {
         }
       },
     );
+
+  labels.addCommand(createLabelRulesCommand());
 
   return labels;
 }
