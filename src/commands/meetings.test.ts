@@ -184,7 +184,28 @@ describe('meetings create', () => {
       meetingDate: new Date(2026, 7, 25),
       projectId: undefined,
       workspaceId: undefined,
+      durationSeconds: undefined,
+      externalId: undefined,
     });
+  });
+
+  it('passes --duration-minutes as seconds and --external-id through', async () => {
+    const { create } = makeClient();
+    await run([
+      'create', '--title', 'Standup', '--transcript', 'x',
+      '--duration-minutes', '30', '--external-id', 'granola:abc',
+    ]);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ durationSeconds: 1800, externalId: 'granola:abc' }),
+    );
+  });
+
+  it('rejects a nonsense duration before calling the API', async () => {
+    const { create } = makeClient();
+    await expect(
+      run(['create', '--title', 'S', '--transcript', 'x', '--duration-minutes', '-5']),
+    ).rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('reads the transcript from a file', async () => {
@@ -210,7 +231,14 @@ describe('meetings update', () => {
       summary: undefined,
       description: undefined,
       meetingDate: undefined,
+      durationSeconds: undefined,
     });
+  });
+
+  it('--duration-minutes alone is a valid update', async () => {
+    const { update } = makeClient();
+    await run(['update', '--id', 'm1', '--duration-minutes', '45']);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1', durationSeconds: 2700 }));
   });
 
   it('refuses a no-op update before calling the API', async () => {

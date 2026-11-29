@@ -24,7 +24,7 @@ interface GlobalOptions {
 }
 
 type LogSource = Exclude<TimeEntrySource, 'plugin'>;
-const SOURCES: LogSource[] = ['manual', 'claude-desktop', 'agent-run'];
+const SOURCES: LogSource[] = ['manual', 'claude-desktop', 'agent-run', 'meeting'];
 const STATUSES: TimeEntryStatus[] = ['PROPOSED', 'CONFIRMED'];
 const CONFIDENCES: PlacementConfidence[] = ['high', 'medium', 'low'];
 
