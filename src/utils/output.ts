@@ -2954,12 +2954,17 @@ export function outputDatabasePretty(database: Database): void {
   if (facts.length) console.log(chalk.gray(`  ${facts.join(' · ')}`));
   console.log(`\n  ${chalk.gray('Properties')}`);
   for (const p of database.properties) console.log(describeProperty(p));
-  const view = database.view;
-  const viewParts: string[] = [];
-  if (view.sort) viewParts.push(`sort ${view.sort.propertyId} ${view.sort.direction}`);
-  if (view.filters.length) viewParts.push(`${view.filters.length} filter${view.filters.length === 1 ? '' : 's'}`);
-  if (view.hiddenPropertyIds.length) viewParts.push(`${view.hiddenPropertyIds.length} hidden`);
-  if (viewParts.length) console.log(chalk.gray(`\n  View: ${viewParts.join(' · ')}`));
+  const views = database.views?.length ? database.views : [database.view];
+  console.log(`\n  ${chalk.gray('Views')}`);
+  views.forEach((view, index) => {
+    const viewParts: string[] = [];
+    if (view.layout && view.layout !== 'table') viewParts.push(view.layout);
+    if (view.sort) viewParts.push(`sort ${view.sort.propertyId} ${view.sort.direction}`);
+    if (view.filters.length) viewParts.push(`${view.filters.length} filter${view.filters.length === 1 ? '' : 's'}`);
+    if (view.hiddenPropertyIds.length) viewParts.push(`${view.hiddenPropertyIds.length} hidden`);
+    if (index === 0) viewParts.push('default');
+    console.log(`  ${view.name ?? 'Table'}  ${chalk.gray([view.id, ...viewParts].filter(Boolean).join('  '))}`);
+  });
   console.log();
 }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   buildListView,
+  resolveView,
   createDatabasesCommand,
   parseCsvMapping,
   parseFilter,
@@ -44,7 +45,8 @@ function makeDatabase(overrides: Partial<Database> = {}): Database {
       },
       { id: SCORE, name: 'Score', type: 'number' },
     ],
-    view: { filters: [], hiddenPropertyIds: [], propertyOrder: [TITLE, STATUS, SCORE] },
+    views: [{ id: 'v1', name: 'Table', layout: 'table', filters: [], hiddenPropertyIds: [], propertyOrder: [TITLE, STATUS, SCORE] }],
+    view: { id: 'v1', name: 'Table', layout: 'table', filters: [], hiddenPropertyIds: [], propertyOrder: [TITLE, STATUS, SCORE] },
     titlePropertyId: TITLE,
     detachedAt: null,
     createdById: 'u1',
@@ -75,6 +77,13 @@ function makeClient() {
     createRow: vi.fn().mockResolvedValue({ id: 'r1', title: 'Alert latency', databaseId: 'db1', values: { [STATUS]: 'o_tr' } }),
     updateRow: vi.fn().mockResolvedValue({ id: 'r1', title: 'Alert latency', databaseId: 'db1', values: {} }),
     deleteRow: vi.fn().mockResolvedValue({ id: 'r1', databaseId: 'db1' }),
+    views: {
+      add: vi.fn().mockResolvedValue({
+        view: { id: 'v2', name: 'Tracked', layout: 'table', filters: [], hiddenPropertyIds: [], propertyOrder: [] },
+        marker: '<!-- database:db1 view:v2 -->',
+        database,
+      }),
+    },
   };
   const pages = {
     get: vi.fn().mockResolvedValue({ id: 'page1', body: '# Data strategy\n\nIntro.\n', docVersion: 4 }),
@@ -150,7 +159,8 @@ describe('parsing helpers', () => {
   });
 
   it('buildListView keeps the saved view and swaps in resolved filters and sort', () => {
-    const db = makeDatabase({ view: { filters: [{ propertyId: SCORE, op: 'gt', value: 1 }], hiddenPropertyIds: [SCORE], propertyOrder: [] } });
+    const saved = { id: 'v1', name: 'Table', layout: 'table' as const, filters: [{ propertyId: SCORE, op: 'gt' as const, value: 1 }], hiddenPropertyIds: [SCORE], propertyOrder: [] };
+    const db = makeDatabase({ views: [saved], view: saved });
     expect(buildListView(db, [], undefined)).toBeUndefined();
     // --sort alone keeps the saved filters.
     expect(buildListView(db, [], 'Score')).toEqual({
@@ -167,6 +177,58 @@ describe('parsing helpers', () => {
       ],
       hiddenPropertyIds: [SCORE],
       propertyOrder: [],
+    });
+  });
+});
+
+describe('named views', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+
+  it('resolveView takes an id or a unique name, the first view when none is named, and lists the views on a miss', () => {
+    const second = { id: 'v2', name: 'Tracked', layout: 'table' as const, filters: [], hiddenPropertyIds: [], propertyOrder: [] };
+    const db = makeDatabase({ views: [makeDatabase().views[0]!, second] });
+    expect(resolveView(db).id).toBe('v1');
+    expect(resolveView(db, 'v2')).toBe(second);
+    expect(resolveView(db, 'tracked')).toBe(second);
+    expect(() => resolveView(db, 'Sinks')).toThrow(/No view "Sinks" on Metrics\. Views: Table \(v1\), Tracked \(v2\)/);
+  });
+
+  it('views add resolves --filter/--sort/--hide names to ids and prints the marker; --place appends the block', async () => {
+    const { databases, pages } = makeClient();
+    await run(['views', 'add', 'db1', '--name', 'Tracked', '--filter', 'Status=Tracked', '--sort', 'Score:desc', '--hide', 'Score']);
+    expect(databases.views.add).toHaveBeenCalledWith({
+      id: 'db1',
+      name: 'Tracked',
+      view: {
+        filters: [{ propertyId: STATUS, op: 'eq', value: 'Tracked' }],
+        sort: { propertyId: SCORE, direction: 'desc' },
+        hiddenPropertyIds: [SCORE],
+      },
+    });
+    expect(pages.update).not.toHaveBeenCalled();
+
+    await run(['views', 'add', 'db1', '--name', 'Tracked', '--copy-from', 'Table', '--place']);
+    expect(databases.views.add).toHaveBeenLastCalledWith({ id: 'db1', name: 'Tracked', copyFrom: 'v1' });
+    expect(pages.update).toHaveBeenCalledWith({
+      id: 'page1',
+      body: '# Data strategy\n\nIntro.\n\n<!-- database:db1 view:v2 -->',
+      baseVersion: 4,
+      note: 'Show the Tracked view of Metrics',
+    });
+  });
+
+  it('rows list --view-id reads through that view, or lays --filter over it', async () => {
+    const { databases } = makeClient();
+    await run(['rows', 'list', 'db1', '--view-id', 'Table']);
+    expect(databases.listRows).toHaveBeenLastCalledWith('db1', { viewId: 'v1', limit: undefined, cursor: undefined });
+    await run(['rows', 'list', 'db1', '--view-id', 'v1', '--filter', 'Status=Tracked']);
+    expect(databases.listRows).toHaveBeenLastCalledWith('db1', {
+      view: { filters: [{ propertyId: STATUS, op: 'eq', value: 'Tracked' }], hiddenPropertyIds: [], propertyOrder: [TITLE, STATUS, SCORE], sort: undefined },
+      limit: undefined,
+      cursor: undefined,
     });
   });
 });
