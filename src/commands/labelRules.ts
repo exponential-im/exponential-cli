@@ -46,8 +46,6 @@ export interface RulePlan {
   extra: TicketLabelRule[];
 }
 
-const CUID_PATTERN = /^c[a-z0-9]{20,}$/i;
-
 function parseKind(value: unknown, where: string): TicketLabelRuleKind {
   const kind = String(value ?? '').trim().toUpperCase();
   if (!(TICKET_LABEL_RULE_KINDS as readonly string[]).includes(kind)) {
@@ -208,7 +206,11 @@ function ruleKey(kind: string, match: string, tagId: string): string {
  * are `extra`: only `--prune` deletes them. Duplicates in the file count once.
  */
 export function planRules(existing: TicketLabelRule[], wanted: ResolvedRule[]): RulePlan {
-  const existingByKey = new Map(existing.map((r) => [ruleKey(r.kind, r.match, r.tag.id), r]));
+  // The server stores matches normalised; normalise again so an older or
+  // hand-entered row still compares equal.
+  const existingKey = (r: TicketLabelRule) =>
+    ruleKey(r.kind, normaliseLabelRuleMatch(r.kind, r.match) ?? r.match, r.tag.id);
+  const existingByKey = new Map(existing.map((r) => [existingKey(r), r]));
   const wantedKeys = new Set<string>();
   const add: ResolvedRule[] = [];
   const keep: TicketLabelRule[] = [];
@@ -220,7 +222,7 @@ export function planRules(existing: TicketLabelRule[], wanted: ResolvedRule[]): 
     if (found) keep.push(found);
     else add.push(rule);
   }
-  const extra = existing.filter((r) => !wantedKeys.has(ruleKey(r.kind, r.match, r.tag.id)));
+  const extra = existing.filter((r) => !wantedKeys.has(existingKey(r)));
   return { add, keep, extra };
 }
 

@@ -104,6 +104,14 @@ describe('planRules', () => {
     expect(plan.add).toHaveLength(1);
     expect(plan.extra.map((r) => r.id)).toEqual(['r2']);
   });
+
+  it('keeps a stored rule whose match is not normalised', () => {
+    const existing = [saved('r1', 'REPO', 'https://github.com/O/N', TAGS[0]!), saved('r2', 'TYPE', 'bug', TAGS[1]!)];
+    const plan = planRules(existing, [want('REPO', 'o/n', 't-api'), want('TYPE', 'BUG', 't-bug')]);
+    expect(plan.keep.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(plan.add).toHaveLength(0);
+    expect(plan.extra).toHaveLength(0);
+  });
 });
 
 describe('labels rules apply', () => {
@@ -147,6 +155,7 @@ describe('labels rules apply', () => {
   async function apply(...args: string[]) {
     const cmd = createLabelRulesCommand();
     cmd.exitOverride();
+    for (const sub of cmd.commands) sub.exitOverride();
     cmd.commands.find((c) => c.name() === 'apply')!.option('--json');
     await cmd.parseAsync(['apply', '--workspace', 'clear', '--json', ...args], { from: 'user' });
   }
