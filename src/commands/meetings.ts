@@ -17,6 +17,16 @@ interface GlobalOptions {
   pretty?: boolean;
 }
 
+/** `--duration-minutes` → seconds; a positive number of minutes, at most 24h. */
+export function parseDurationMinutes(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 24 * 60) {
+    throw new Error(`Invalid --duration-minutes "${value}": use a number of minutes between 1 and 1440.`);
+  }
+  return Math.round(minutes * 60);
+}
+
 export function createMeetingsCommand(): Command {
   const meetings = new Command('meetings').description(
     'Manage meetings and their notes (recorded, imported, or manually created)',
@@ -88,6 +98,11 @@ export function createMeetingsCommand(): Command {
     .option('--date <iso>', 'When the meeting occurred (e.g. 2026-08-25T14:00; a bare date is local midnight)')
     .option('--project <id>', 'Link to a project (the meeting inherits its workspace)')
     .option('--workspace <slug|id>', 'Workspace (omit for a personal meeting)')
+    .option('--duration-minutes <n>', 'How long it ran; with --date it gives the end the Daily worklog logs as time')
+    .option(
+      '--external-id <provider:id>',
+      'The meeting\'s id in the tool it came from, e.g. granola:<uuid>. Creating the same id again returns the existing meeting instead of a duplicate',
+    )
     .action(
       async (
         options: {
@@ -100,6 +115,8 @@ export function createMeetingsCommand(): Command {
           date?: string;
           project?: string;
           workspace?: string;
+          durationMinutes?: string;
+          externalId?: string;
         },
         cmd: Command,
       ) => {
@@ -127,10 +144,12 @@ export function createMeetingsCommand(): Command {
             meetingDate: parseDate(options.date),
             projectId: options.project,
             workspaceId,
+            durationSeconds: parseDurationMinutes(options.durationMinutes),
+            externalId: options.externalId,
           });
           if (useJson) outputMeetingJson(meeting);
           else {
-            console.log('\n✓ Meeting created');
+            console.log(meeting.alreadyImported ? '\n✓ Already imported — existing meeting' : '\n✓ Meeting created');
             outputMeetingPretty(meeting);
           }
         } catch (error) {
@@ -151,6 +170,7 @@ export function createMeetingsCommand(): Command {
     .option('--summary <text>', 'Replace the summary')
     .option('--description <text>', 'Replace the description')
     .option('--date <iso>', 'When the meeting occurred')
+    .option('--duration-minutes <n>', 'How long it ran')
     .action(
       async (
         options: {
@@ -161,6 +181,7 @@ export function createMeetingsCommand(): Command {
           summary?: string;
           description?: string;
           date?: string;
+          durationMinutes?: string;
         },
         cmd: Command,
       ) => {
@@ -173,10 +194,11 @@ export function createMeetingsCommand(): Command {
             notes === undefined &&
             options.summary === undefined &&
             options.description === undefined &&
-            options.date === undefined
+            options.date === undefined &&
+            options.durationMinutes === undefined
           ) {
             throw new Error(
-              'Nothing to update. Pass at least one of --title, --notes, --notes-file, --summary, --description, --date.',
+              'Nothing to update. Pass at least one of --title, --notes, --notes-file, --summary, --description, --date, --duration-minutes.',
             );
           }
           const client = getClient();
@@ -187,6 +209,7 @@ export function createMeetingsCommand(): Command {
             summary: options.summary,
             description: options.description,
             meetingDate: parseDate(options.date),
+            durationSeconds: parseDurationMinutes(options.durationMinutes),
           });
           if (useJson) outputMeetingJson(meeting);
           else {
