@@ -9,6 +9,7 @@ import type {
   PropertyDef,
   SelectOptionInput,
   CsvMapping,
+  ViewPatch,
 } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
@@ -559,6 +560,88 @@ function createViewsCommand(): Command {
         }
       },
     );
+
+  views
+    .command('update <databaseId> <view>')
+    .description(
+      'Change one view (id or name): rename it, or replace its filters, sort or hidden columns. Options left out keep their value; other views are untouched.',
+    )
+    .option('--name <name>', 'New name')
+    .option('--filter <expr>', 'Filter (repeatable); replaces the view\'s filters', collect, [])
+    .option('--clear-filters', 'Remove every filter')
+    .option('--sort <prop[:asc|desc]>', 'Sort; replaces the view\'s sort')
+    .option('--clear-sort', 'Remove the sort')
+    .option('--hide <property>', 'Hide a column (repeatable); replaces the hidden set', collect, [])
+    .option('--show-all', 'Hide no columns')
+    .action(
+      async (
+        databaseId: string,
+        viewKey: string,
+        options: { name?: string; filter: string[]; clearFilters?: boolean; sort?: string; clearSort?: boolean; hide: string[]; showAll?: boolean },
+        cmd: Command,
+      ) => {
+        const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+        const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+        try {
+          const client = getClient();
+          const database = await client.databases.get(databaseId);
+          const view = resolveView(database, viewKey);
+          const patch: ViewPatch = {};
+          if (options.name) patch.name = options.name;
+          if (options.clearFilters) patch.filters = [];
+          else if (options.filter.length) patch.filters = resolveFilters(database, options.filter);
+          if (options.clearSort) patch.sort = null;
+          else if (options.sort) patch.sort = resolveSort(database, options.sort);
+          if (options.showAll) patch.hiddenPropertyIds = [];
+          else if (options.hide.length) patch.hiddenPropertyIds = options.hide.map((key) => resolveProperty(database, key).id);
+          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide or a --clear option');
+          const result = await client.databases.views.update({ id: databaseId, viewId: view.id, patch });
+          if (useJson) console.log(JSON.stringify(result, null, 2));
+          else console.log(`\n✓ View "${result.view.name}" updated  ${chalk.gray(result.view.id)}\n`);
+        } catch (error) {
+          handleError(error, useJson);
+        }
+      },
+    );
+
+  views
+    .command('remove <databaseId> <view>')
+    .description('Remove a view (id or name). Blocks showing it show the first view from then on. The last view cannot be removed.')
+    .action(async (databaseId: string, viewKey: string, _options: unknown, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const client = getClient();
+        const view = resolveView(await client.databases.get(databaseId), viewKey);
+        const database = await client.databases.views.remove(databaseId, view.id);
+        if (useJson) outputDatabaseJson(database);
+        else console.log(`\n✓ View "${view.name}" removed from ${database.name}\n`);
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
+
+  views
+    .command('reorder <databaseId> <views...>')
+    .description('Set the view order (ids or names, space- or comma-separated); name every view once. The first is the default.')
+    .action(async (databaseId: string, viewKeys: string[], _options: unknown, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const client = getClient();
+        const current = await client.databases.get(databaseId);
+        const ids = viewKeys
+          .flatMap((part) => part.split(','))
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((key) => resolveView(current, key).id);
+        const database = await client.databases.views.reorder(databaseId, ids);
+        if (useJson) outputDatabaseJson(database);
+        else outputDatabasePretty(database);
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
 
   return views;
 }

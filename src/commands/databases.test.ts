@@ -83,6 +83,9 @@ function makeClient() {
         marker: '<!-- database:db1 view:v2 -->',
         database,
       }),
+      update: vi.fn().mockResolvedValue({ view: { id: 'v1', name: 'Everything' }, database }),
+      remove: vi.fn().mockResolvedValue(database),
+      reorder: vi.fn().mockResolvedValue(database),
     },
   };
   const pages = {
@@ -230,6 +233,33 @@ describe('named views', () => {
       limit: undefined,
       cursor: undefined,
     });
+  });
+});
+
+describe('changing views', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+
+  it('views update names the view by name, resolves property names, and only sends what was asked', async () => {
+    const { databases } = makeClient();
+    await run(['views', 'update', 'db1', 'Table', '--name', 'Everything', '--clear-sort', '--filter', 'Score>5']);
+    expect(databases.views.update).toHaveBeenCalledWith({
+      id: 'db1',
+      viewId: 'v1',
+      patch: { name: 'Everything', sort: null, filters: [{ propertyId: SCORE, op: 'gt', value: '5' }] },
+    });
+  });
+
+  it('views remove and reorder resolve names to ids', async () => {
+    const second = { id: 'v2', name: 'Tracked', layout: 'table' as const, filters: [], hiddenPropertyIds: [], propertyOrder: [] };
+    const { databases } = makeClient();
+    databases.get.mockResolvedValue(makeDatabase({ views: [makeDatabase().views[0]!, second] }));
+    await run(['views', 'remove', 'db1', 'tracked']);
+    expect(databases.views.remove).toHaveBeenCalledWith('db1', 'v2');
+    await run(['views', 'reorder', 'db1', 'Tracked,v1']);
+    expect(databases.views.reorder).toHaveBeenCalledWith('db1', ['v2', 'v1']);
   });
 });
 
