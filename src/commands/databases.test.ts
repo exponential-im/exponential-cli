@@ -199,6 +199,11 @@ describe('named views', () => {
     expect(() => resolveView(db, 'Sinks')).toThrow(/No view "Sinks" on Metrics\. Views: Table \(v1\), Tracked \(v2\)/);
   });
 
+  it('a server from before named views: the miss message names its one view without "undefined"', () => {
+    const legacy = makeDatabase({ views: undefined as never, view: { filters: [], hiddenPropertyIds: [], propertyOrder: [] } as never });
+    expect(() => resolveView(legacy, 'Sinks')).toThrow(/Views: Table$/);
+  });
+
   it('views add resolves --filter/--sort/--hide names to ids and prints the marker; --place appends the block', async () => {
     const { databases, pages } = makeClient();
     await run(['views', 'add', 'db1', '--name', 'Tracked', '--filter', 'Status=Tracked', '--sort', 'Score:desc', '--hide', 'Score']);

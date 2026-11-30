@@ -585,9 +585,17 @@ exponential databases properties reorder <db-id> <id1> <id2> <id3>
 # Rows: property by name or id; a select by option name; lists comma-separated; checkboxes yes/no
 exponential databases rows add <db-id> --set Name="Alert latency" --set Status=Tracked -n "From the CLEAR page"
 exponential databases rows update <row-id> --set Status=Instrumenting --clear Owner
-exponential databases rows list <db-id>                              # through the saved view
+exponential databases rows list <db-id>                              # through the first view
+exponential databases rows list <db-id> --view-id Sinks              # through a named view (id or name)
 exponential databases rows list <db-id> --filter "Status=Tracked" --filter "Score>5" --sort Score:desc
 exponential databases rows list <db-id> --filter "Status in Tracked,Instrumenting"
+
+# Named views: each block of the database on its page shows one
+exponential databases views add <db-id> --name Sinks --filter "Category=Sink" --place   # --place appends a block showing it
+exponential databases views add <db-id> --name "Sinks by price" --copy-from Sinks --sort Price:desc
+exponential databases views update <db-id> Sinks --name Basins --clear-sort
+exponential databases views remove <db-id> Basins                    # blocks showing it fall back to the first view
+exponential databases views reorder <db-id> Sinks,Table              # the first view is the default
 
 # The page shows the table; a row is a page
 exponential pages get <page-id>
@@ -596,6 +604,10 @@ exponential databases get <db-id>
 exponential databases list --page <page-id>                          # detached ones too
 exponential databases delete <db-id> --yes                           # rows go with it
 ```
+
+A block is a marker line in the page body: `<!-- database:<id> -->` shows the first view,
+`<!-- database:<id> view:<viewId> -->` a named one, so one database can appear on its page
+several times, filtered differently. `views add` prints the marker for its view.
 
 Removing the block from the page **detaches** the database (its rows wait 30 days for the
 purge); writing the marker line back re-attaches it. Rows follow the holding page for access,
