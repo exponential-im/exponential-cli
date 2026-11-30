@@ -4,10 +4,12 @@ import type {
   AddablePropertyType,
   Database,
   DatabaseFilter,
-  DatabaseView,
+  DatabaseViewSettings,
+  NamedDatabaseView,
   PropertyDef,
   SelectOptionInput,
   CsvMapping,
+  ViewPatch,
 } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
@@ -190,32 +192,72 @@ export function resolveProperty(database: Database, key: string): PropertyDef {
 }
 
 /**
- * Build the view a `rows list` with `--filter`/`--sort` reads through: the
- * saved view, with the given filters in place of the saved ones when any
- * were passed, and the given sort in place of the saved one when passed —
- * so `--sort` alone keeps the saved filters. Names are resolved to ids here
- * because the server requires a view to name properties by id.
+ * The view `viewId` names (by id or by case-insensitive name), or the first
+ * view when none is named. A server from before named views sends only `view`.
+ */
+export function resolveView(database: Database, viewId?: string): NamedDatabaseView {
+  const views = database.views?.length ? database.views : [database.view];
+  if (!viewId) return views[0]!;
+  const byId = views.find((v) => v.id === viewId);
+  if (byId) return byId;
+  const wanted = viewId.trim().toLowerCase();
+  const byName = views.filter((v) => v.name?.trim().toLowerCase() === wanted);
+  if (byName.length === 1) return byName[0]!;
+  throw new Error(
+    byName.length > 1
+      ? `View name "${viewId}" is ambiguous; use its id`
+      : `No view "${viewId}" on ${database.name}. Views: ${views.map((v) => `${v.name} (${v.id})`).join(', ')}`,
+  );
+}
+
+/** `--filter` expressions with property names resolved to ids. */
+export function resolveFilters(database: Database, filters: string[]): DatabaseFilter[] {
+  return filters.map((expression) => {
+    const { property, op, value } = parseFilter(expression);
+    return { propertyId: resolveProperty(database, property).id, op, ...(value !== undefined ? { value } : {}) };
+  });
+}
+
+/** `--sort` with the property name resolved to an id. */
+export function resolveSort(database: Database, sort: string | undefined): DatabaseViewSettings['sort'] {
+  const parsed = parseSort(sort);
+  return parsed ? { propertyId: resolveProperty(database, parsed.property).id, direction: parsed.direction } : undefined;
+}
+
+/**
+ * Build the view settings a `rows list` with `--filter`/`--sort` reads
+ * through: the chosen saved view (`--view-id`, else the first), with the
+ * given filters in place of its own when any were passed, and the given sort
+ * in place of its own when passed — so `--sort` alone keeps the saved
+ * filters. Names are resolved to ids here because the server requires a view
+ * to name properties by id.
  */
 export function buildListView(
   database: Database,
   filters: string[],
   sort: string | undefined,
-): DatabaseView | undefined {
+  viewId?: string,
+): DatabaseViewSettings | undefined {
   if (filters.length === 0 && sort === undefined) return undefined;
-  const parsedSort = parseSort(sort);
+  const { id: _id, name: _name, layout: _layout, ...base } = resolveView(database, viewId);
   return {
-    ...database.view,
-    sort: parsedSort
-      ? { propertyId: resolveProperty(database, parsedSort.property).id, direction: parsedSort.direction }
-      : database.view.sort,
-    filters:
-      filters.length === 0
-        ? database.view.filters
-        : filters.map((expression) => {
-            const { property, op, value } = parseFilter(expression);
-            return { propertyId: resolveProperty(database, property).id, op, ...(value !== undefined ? { value } : {}) };
-          }),
+    ...base,
+    sort: resolveSort(database, sort) ?? base.sort,
+    filters: filters.length === 0 ? base.filters : resolveFilters(database, filters),
   };
+}
+
+/** Append a marker line to a page body (a new block at the end). */
+async function appendMarker(pageId: string, marker: string, note: string): Promise<void> {
+  const client = getClient();
+  const page = await client.pages.get(pageId);
+  const body = page.body?.trimEnd();
+  await client.pages.update({
+    id: pageId,
+    body: body ? `${body}\n\n${marker}` : marker,
+    baseVersion: page.docVersion,
+    note,
+  });
 }
 
 export function createDatabasesCommand(): Command {
@@ -267,7 +309,7 @@ export function createDatabasesCommand(): Command {
 
   databases
     .command('get <id>')
-    .description('One database: its properties, saved view, row count and holding page')
+    .description('One database: its properties, named views, row count and holding page')
     .action(async (id: string, _options: unknown, cmd: Command) => {
       const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
       const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
@@ -309,7 +351,7 @@ export function createDatabasesCommand(): Command {
         const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
         try {
           const viewText = readText(options.view, options.viewFile);
-          const view = viewText === undefined ? undefined : (JSON.parse(viewText) as DatabaseView);
+          const view = viewText === undefined ? undefined : (JSON.parse(viewText) as DatabaseViewSettings);
           const database = await getClient().databases.update({ id: options.id, name: options.name, view });
           if (useJson) outputDatabaseJson(database);
           else {
@@ -338,6 +380,7 @@ export function createDatabasesCommand(): Command {
       }
     });
 
+  databases.addCommand(createViewsCommand());
   databases.addCommand(createPropertiesCommand());
   databases.addCommand(createRowsCommand());
   return databases;
@@ -463,6 +506,146 @@ function createPropertiesCommand(): Command {
   return properties;
 }
 
+function createViewsCommand(): Command {
+  const views = new Command('views').description(
+    'Named views: each block of a database on its page shows one view (its own filters, sort, hidden columns and order). A block names its view in its marker: <!-- database:<id> view:<viewId> -->; a marker without a view shows the first.',
+  );
+
+  views
+    .command('add <databaseId>')
+    .description(
+      'Add a named view, last. --filter/--sort set it (same syntax as "rows list"); --copy-from starts from another view. Prints the marker for a block showing it; --place appends that block to the end of the holding page.',
+    )
+    .requiredOption('--name <name>', 'View name, e.g. Sinks')
+    .option('--filter <expr>', 'Filter (repeatable), e.g. "Category=Sink"', collect, [])
+    .option('--sort <prop[:asc|desc]>', 'Sort')
+    .option('--hide <property>', 'Hide a column (repeatable)', collect, [])
+    .option('--copy-from <view>', 'Copy another view of this database (id or name)')
+    .option('--place', 'Append a block showing the view to the holding page body')
+    .option('-n, --note <text>', 'Why: recorded on the page revision that places the block')
+    .action(
+      async (
+        databaseId: string,
+        options: { name: string; filter: string[]; sort?: string; hide: string[]; copyFrom?: string; place?: boolean; note?: string },
+        cmd: Command,
+      ) => {
+        const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+        const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+        try {
+          const client = getClient();
+          const database = await client.databases.get(databaseId);
+          const settings: Partial<DatabaseViewSettings> = {};
+          if (options.filter.length) settings.filters = resolveFilters(database, options.filter);
+          const sort = resolveSort(database, options.sort);
+          if (sort) settings.sort = sort;
+          if (options.hide.length) settings.hiddenPropertyIds = options.hide.map((key) => resolveProperty(database, key).id);
+          const result = await client.databases.views.add({
+            id: databaseId,
+            name: options.name,
+            ...(options.copyFrom ? { copyFrom: resolveView(database, options.copyFrom).id } : {}),
+            ...(Object.keys(settings).length ? { view: settings } : {}),
+          });
+          if (options.place) {
+            await appendMarker(database.pageId, result.marker, options.note ?? `Show the ${options.name} view of ${database.name}`);
+          }
+          if (useJson) console.log(JSON.stringify({ ...result, placed: Boolean(options.place) }, null, 2));
+          else {
+            console.log(`\n✓ View "${result.view.name}" added to ${database.name}${options.place ? ` and placed in "${database.page.title}"` : ''}`);
+            console.log(chalk.gray(`  ID: ${result.view.id}`));
+            if (!options.place) console.log(chalk.gray(`  Put this line in the page body to show it: ${result.marker}`));
+            console.log();
+          }
+        } catch (error) {
+          handleError(error, useJson);
+        }
+      },
+    );
+
+  views
+    .command('update <databaseId> <view>')
+    .description(
+      'Change one view (id or name): rename it, or replace its filters, sort or hidden columns. Options left out keep their value; other views are untouched.',
+    )
+    .option('--name <name>', 'New name')
+    .option('--filter <expr>', 'Filter (repeatable); replaces the view\'s filters', collect, [])
+    .option('--clear-filters', 'Remove every filter')
+    .option('--sort <prop[:asc|desc]>', 'Sort; replaces the view\'s sort')
+    .option('--clear-sort', 'Remove the sort')
+    .option('--hide <property>', 'Hide a column (repeatable); replaces the hidden set', collect, [])
+    .option('--show-all', 'Hide no columns')
+    .action(
+      async (
+        databaseId: string,
+        viewKey: string,
+        options: { name?: string; filter: string[]; clearFilters?: boolean; sort?: string; clearSort?: boolean; hide: string[]; showAll?: boolean },
+        cmd: Command,
+      ) => {
+        const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+        const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+        try {
+          const client = getClient();
+          const database = await client.databases.get(databaseId);
+          const view = resolveView(database, viewKey);
+          const patch: ViewPatch = {};
+          if (options.name) patch.name = options.name;
+          if (options.clearFilters) patch.filters = [];
+          else if (options.filter.length) patch.filters = resolveFilters(database, options.filter);
+          if (options.clearSort) patch.sort = null;
+          else if (options.sort) patch.sort = resolveSort(database, options.sort);
+          if (options.showAll) patch.hiddenPropertyIds = [];
+          else if (options.hide.length) patch.hiddenPropertyIds = options.hide.map((key) => resolveProperty(database, key).id);
+          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide or a --clear option');
+          const result = await client.databases.views.update({ id: databaseId, viewId: view.id, patch });
+          if (useJson) console.log(JSON.stringify(result, null, 2));
+          else console.log(`\n✓ View "${result.view.name}" updated  ${chalk.gray(result.view.id)}\n`);
+        } catch (error) {
+          handleError(error, useJson);
+        }
+      },
+    );
+
+  views
+    .command('remove <databaseId> <view>')
+    .description('Remove a view (id or name). Blocks showing it show the first view from then on. The last view cannot be removed.')
+    .action(async (databaseId: string, viewKey: string, _options: unknown, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const client = getClient();
+        const view = resolveView(await client.databases.get(databaseId), viewKey);
+        const database = await client.databases.views.remove(databaseId, view.id);
+        if (useJson) outputDatabaseJson(database);
+        else console.log(`\n✓ View "${view.name}" removed from ${database.name}\n`);
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
+
+  views
+    .command('reorder <databaseId> <views...>')
+    .description('Set the view order (ids or names, space- or comma-separated); name every view once. The first is the default.')
+    .action(async (databaseId: string, viewKeys: string[], _options: unknown, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const client = getClient();
+        const current = await client.databases.get(databaseId);
+        const ids = viewKeys
+          .flatMap((part) => part.split(','))
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((key) => resolveView(current, key).id);
+        const database = await client.databases.views.reorder(databaseId, ids);
+        if (useJson) outputDatabaseJson(database);
+        else outputDatabasePretty(database);
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
+
+  return views;
+}
+
 function createRowsCommand(): Command {
   const rows = new Command('rows').description(
     'Rows: each is a page of the database. Write values with repeatable --set Property=value; read a row\'s body and history with "pages get <rowId>" / "pages history <rowId>".',
@@ -475,12 +658,13 @@ function createRowsCommand(): Command {
     )
     .option('--filter <expr>', 'Filter (repeatable); replaces the saved filters', collect, [])
     .option('--sort <prop[:asc|desc]>', 'Sort; replaces the saved sort')
+    .option('--view-id <view>', 'Read through this named view (id or name) instead of the first')
     .option('-l, --limit <n>', 'Rows per page (1-200, default 50)')
     .option('--cursor <cursor>', 'Continue from a previous page (nextCursor)')
     .action(
       async (
         databaseId: string,
-        options: { filter: string[]; sort?: string; limit?: string; cursor?: string },
+        options: { filter: string[]; sort?: string; viewId?: string; limit?: string; cursor?: string },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
@@ -489,8 +673,10 @@ function createRowsCommand(): Command {
           const client = getClient();
           // The definition names the columns (and resolves --filter/--sort names to ids).
           const database = await client.databases.get(databaseId);
+          const view = buildListView(database, options.filter, options.sort, options.viewId);
+          const viewId = options.viewId ? resolveView(database, options.viewId).id : undefined;
           const page = await client.databases.listRows(databaseId, {
-            view: buildListView(database, options.filter, options.sort),
+            ...(view ? { view } : viewId ? { viewId } : {}),
             limit: parseLimit(options.limit),
             cursor: options.cursor,
           });
