@@ -393,31 +393,41 @@ function createPropertiesCommand(): Command {
 
   properties
     .command('add <databaseId>')
-    .description(`Add a property. Types: ${ADDABLE_TYPES.join(', ')} (title exists from creation; relation arrives with V3).`)
+    .description(
+      `Add a property. Types: ${ADDABLE_TYPES.join(', ')}, formula (title exists from creation; relation arrives with V3). A formula computes a number from the row's number or formula properties: --type formula --formula 'prop("Price") * prop("Qty")' (numbers, prop("Name"), + - * / and parentheses).`,
+    )
     .requiredOption('--name <name>', 'Property name')
     .requiredOption('--type <type>', 'Property type')
     .option('--options <list>', 'select/multiSelect options, comma-separated; "Name:color" picks a palette colour')
+    .option('--formula <text>', 'formula only: e.g. \'prop("Price") * prop("Qty")\'')
     .option('--description <text>', 'What the property means')
     .action(
       async (
         databaseId: string,
-        options: { name: string; type: string; options?: string; description?: string },
+        options: { name: string; type: string; options?: string; formula?: string; description?: string },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
         const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
         try {
-          const result = await getClient().databases.addProperty({
+          const isFormula = options.type === 'formula';
+          if (isFormula && !options.formula) throw new Error('--type formula needs --formula, e.g. --formula \'prop("Price") * prop("Qty")\'');
+          if (!isFormula && options.formula) throw new Error('--formula applies to --type formula only');
+          const client = getClient();
+          const result = await client.databases.addProperty({
             id: databaseId,
             name: options.name,
-            type: parsePropertyType(options.type),
+            type: isFormula ? 'formula' : parsePropertyType(options.type),
             description: options.description,
             options: parseOptions(options.options),
+            ...(isFormula ? { formula: options.formula } : {}),
           });
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
-            console.log(`\n✓ Property "${result.property.name}" (${result.property.type}) added — id ${result.property.id}`);
-            outputDatabasePretty(result.database);
+            const formula = result.property.formula?.text ? `  = ${result.property.formula.text}` : '';
+            console.log(`\n✓ Property "${result.property.name}" (${result.property.type}) added — id ${result.property.id}${formula}`);
+            // The server returns only the changed property; read the database to show it.
+            outputDatabasePretty(result.database ?? (await client.databases.get(databaseId)));
           }
         } catch (error) {
           handleError(error, useJson);
@@ -458,7 +468,7 @@ function createPropertiesCommand(): Command {
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
             console.log(`\n✓ Property "${result.property.name}" updated`);
-            outputDatabasePretty(result.database);
+            outputDatabasePretty(result.database ?? (await getClient().databases.get(databaseId)));
           }
         } catch (error) {
           handleError(error, useJson);

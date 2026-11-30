@@ -2940,7 +2940,8 @@ export function outputDatabaseJson(database: Database): void {
 
 function describeProperty(p: PropertyDef): string {
   const options = p.options?.length ? `  [${p.options.map((o) => o.name).join(', ')}]` : '';
-  return `  ${p.name}  ${chalk.gray(`${p.type}  ${p.id}`)}${chalk.gray(options)}`;
+  const formula = p.formula?.text ? `  = ${p.formula.text}` : '';
+  return `  ${p.name}  ${chalk.gray(`${p.type}  ${p.id}`)}${chalk.gray(options)}${chalk.gray(formula)}`;
 }
 
 export function outputDatabasePretty(database: Database): void {

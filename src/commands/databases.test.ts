@@ -304,6 +304,21 @@ describe('databases commands', () => {
     });
   });
 
+  it('properties add --type formula sends the formula text; --type formula without --formula is refused', async () => {
+    const { databases } = makeClient();
+    databases.addProperty.mockResolvedValue({ property: { id: 'pf', name: 'Total', type: 'formula', formula: { expression: { kind: 'num', value: 1 }, text: 'prop("Price") * prop("Qty")' } } });
+    await run(['properties', 'add', 'db1', '--name', 'Total', '--type', 'formula', '--formula', 'prop("Price") * prop("Qty")']);
+    expect(databases.addProperty).toHaveBeenCalledWith({
+      id: 'db1',
+      name: 'Total',
+      type: 'formula',
+      description: undefined,
+      options: undefined,
+      formula: 'prop("Price") * prop("Qty")',
+    });
+    await expect(run(['properties', 'add', 'db1', '--name', 'Total', '--type', 'formula'])).rejects.toThrow();
+  });
+
   it('properties update keeps an option by "id=Name" and can clear the description', async () => {
     const { databases } = makeClient();
     await run(['properties', 'update', 'db1', 'Status', '--options', 'o_tr=Being tracked,Dropped', '--clear-description']);
