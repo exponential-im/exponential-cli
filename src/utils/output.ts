@@ -3034,6 +3034,13 @@ export function outputRowsPretty(page: DatabaseRowsPage, database: Database): vo
     console.log(`  ${chalk.bold(row.title || 'Untitled')}  ${chalk.gray(row.id)}`);
     if (cells.length) console.log(`    ${cells.join('   ')}`);
   }
+  if (page.totals && Object.keys(page.totals).length) {
+    const totals = Object.entries(page.totals).map(([id, value]) => {
+      const name = byId.get(id)?.name ?? id;
+      return `${chalk.gray(`${name}:`)} ${value ?? '—'}`;
+    });
+    console.log(`\n  ${chalk.bold('Total')} (every matching row)   ${totals.join('   ')}`);
+  }
   if (page.nextCursor) console.log(chalk.gray(`\n  More: --cursor ${page.nextCursor}`));
   console.log();
 }

@@ -10,6 +10,7 @@ import type {
   SelectOptionInput,
   CsvMapping,
   ViewPatch,
+  TotalFunction,
 } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
@@ -245,6 +246,24 @@ export function buildListView(
     sort: resolveSort(database, sort) ?? base.sort,
     filters: filters.length === 0 ? base.filters : resolveFilters(database, filters),
   };
+}
+
+const TOTAL_FUNCTIONS: TotalFunction[] = ['count', 'sum', 'avg', 'min', 'max'];
+
+/**
+ * `--totals Total=sum` (repeatable): column totals by property name or id.
+ * count works on any column; sum, avg, min and max on a number or formula.
+ */
+export function parseTotals(database: Database, pairs: string[]): Record<string, TotalFunction> {
+  const totals: Record<string, TotalFunction> = {};
+  for (const pair of pairs) {
+    const at = pair.lastIndexOf('=');
+    if (at <= 0) throw new Error(`--totals expects Property=${TOTAL_FUNCTIONS.join('|')}, got "${pair}"`);
+    const fn = pair.slice(at + 1).trim().toLowerCase() as TotalFunction;
+    if (!TOTAL_FUNCTIONS.includes(fn)) throw new Error(`--totals takes ${TOTAL_FUNCTIONS.join(', ')} (got "${pair.slice(at + 1)}")`);
+    totals[resolveProperty(database, pair.slice(0, at)).id] = fn;
+  }
+  return totals;
 }
 
 /** Append a marker line to a page body (a new block at the end). */
@@ -585,11 +604,23 @@ function createViewsCommand(): Command {
     .option('--clear-sort', 'Remove the sort')
     .option('--hide <property>', 'Hide a column (repeatable); replaces the hidden set', collect, [])
     .option('--show-all', 'Hide no columns')
+    .option('--totals <Property=fn>', 'A column total (repeatable): count, sum, avg, min or max; replaces the view\'s totals', collect, [])
+    .option('--clear-totals', 'Remove every column total')
     .action(
       async (
         databaseId: string,
         viewKey: string,
-        options: { name?: string; filter: string[]; clearFilters?: boolean; sort?: string; clearSort?: boolean; hide: string[]; showAll?: boolean },
+        options: {
+          name?: string;
+          filter: string[];
+          clearFilters?: boolean;
+          sort?: string;
+          clearSort?: boolean;
+          hide: string[];
+          showAll?: boolean;
+          totals: string[];
+          clearTotals?: boolean;
+        },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
@@ -606,7 +637,9 @@ function createViewsCommand(): Command {
           else if (options.sort) patch.sort = resolveSort(database, options.sort);
           if (options.showAll) patch.hiddenPropertyIds = [];
           else if (options.hide.length) patch.hiddenPropertyIds = options.hide.map((key) => resolveProperty(database, key).id);
-          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide or a --clear option');
+          if (options.clearTotals) patch.totals = {};
+          else if (options.totals.length) patch.totals = parseTotals(database, options.totals);
+          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide, --totals or a --clear option');
           const result = await client.databases.views.update({ id: databaseId, viewId: view.id, patch });
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else console.log(`\n✓ View "${result.view.name}" updated  ${chalk.gray(result.view.id)}\n`);

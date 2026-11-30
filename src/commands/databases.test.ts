@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   buildListView,
+  parseTotals,
   resolveView,
   createDatabasesCommand,
   parseCsvMapping,
@@ -255,6 +256,15 @@ describe('changing views', () => {
       viewId: 'v1',
       patch: { name: 'Everything', sort: null, filters: [{ propertyId: SCORE, op: 'gt', value: '5' }] },
     });
+  });
+
+  it('views update --totals resolves property names and checks the function; --clear-totals empties them', async () => {
+    const { databases } = makeClient();
+    await run(['views', 'update', 'db1', 'Table', '--totals', 'Score=sum', '--totals', 'Name=count']);
+    expect(databases.views.update).toHaveBeenLastCalledWith({ id: 'db1', viewId: 'v1', patch: { totals: { [SCORE]: 'sum', [TITLE]: 'count' } } });
+    await run(['views', 'update', 'db1', 'Table', '--clear-totals']);
+    expect(databases.views.update).toHaveBeenLastCalledWith({ id: 'db1', viewId: 'v1', patch: { totals: {} } });
+    expect(() => parseTotals(makeDatabase(), ['Score=median'])).toThrow(/count, sum, avg, min, max/);
   });
 
   it('views remove and reorder resolve names to ids', async () => {
