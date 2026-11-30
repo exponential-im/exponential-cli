@@ -120,12 +120,14 @@ describe('command registration', () => {
     expect(agenda!.commands.map((c) => c.name()).sort()).toEqual(['add', 'resolve']);
   });
 
-  it('registers the databases command group with its properties and rows subcommands', () => {
+  it('registers the databases command group with its views, properties and rows subcommands', () => {
     const program = buildProgram();
     const databases = program.commands.find((c) => c.name() === 'databases');
     expect(databases).toBeDefined();
     const sub = databases!.commands.map((c) => c.name()).sort();
-    expect(sub).toEqual(['create', 'delete', 'get', 'list', 'properties', 'rows', 'update']);
+    expect(sub).toEqual(['create', 'delete', 'get', 'list', 'properties', 'rows', 'update', 'views']);
+    const views = databases!.commands.find((c) => c.name() === 'views')!;
+    expect(views.commands.map((c) => c.name()).sort()).toEqual(['add', 'remove', 'reorder', 'update']);
     const rows = databases!.commands.find((c) => c.name() === 'rows')!;
     expect(rows.commands.map((c) => c.name()).sort()).toEqual(['add', 'delete', 'import', 'list', 'update']);
   });

@@ -4,8 +4,8 @@ import type {
   AddablePropertyType,
   Database,
   DatabaseFilter,
-  DatabaseView,
   DatabaseViewSettings,
+  NamedDatabaseView,
   PropertyDef,
   SelectOptionInput,
   CsvMapping,
@@ -195,7 +195,7 @@ export function resolveProperty(database: Database, key: string): PropertyDef {
  * The view `viewId` names (by id or by case-insensitive name), or the first
  * view when none is named. A server from before named views sends only `view`.
  */
-export function resolveView(database: Database, viewId?: string): DatabaseView {
+export function resolveView(database: Database, viewId?: string): NamedDatabaseView {
   const views = database.views?.length ? database.views : [database.view];
   if (!viewId) return views[0]!;
   const byId = views.find((v) => v.id === viewId);
@@ -351,7 +351,7 @@ export function createDatabasesCommand(): Command {
         const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
         try {
           const viewText = readText(options.view, options.viewFile);
-          const view = viewText === undefined ? undefined : (JSON.parse(viewText) as DatabaseView);
+          const view = viewText === undefined ? undefined : (JSON.parse(viewText) as DatabaseViewSettings);
           const database = await getClient().databases.update({ id: options.id, name: options.name, view });
           if (useJson) outputDatabaseJson(database);
           else {
