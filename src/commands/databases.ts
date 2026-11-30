@@ -206,7 +206,7 @@ export function resolveView(database: Database, viewId?: string): NamedDatabaseV
   throw new Error(
     byName.length > 1
       ? `View name "${viewId}" is ambiguous; use its id`
-      : `No view "${viewId}" on ${database.name}. Views: ${views.map((v) => `${v.name} (${v.id})`).join(', ')}`,
+      : `No view "${viewId}" on ${database.name}. Views: ${views.map((v) => (v.id ? `${v.name ?? 'Table'} (${v.id})` : (v.name ?? 'Table'))).join(', ')}`,
   );
 }
 
@@ -615,7 +615,7 @@ function createViewsCommand(): Command {
         const view = resolveView(await client.databases.get(databaseId), viewKey);
         const database = await client.databases.views.remove(databaseId, view.id);
         if (useJson) outputDatabaseJson(database);
-        else console.log(`\n✓ View "${view.name}" removed from ${database.name}\n`);
+        else console.log(`\n✓ View "${view.name ?? view.id}" removed from ${database.name}\n`);
       } catch (error) {
         handleError(error, useJson);
       }
