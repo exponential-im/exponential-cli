@@ -319,6 +319,12 @@ describe('databases commands', () => {
     await expect(run(['properties', 'add', 'db1', '--name', 'Total', '--type', 'formula'])).rejects.toThrow();
   });
 
+  it('properties update --formula sends the new formula', async () => {
+    const { databases } = makeClient();
+    await run(['properties', 'update', 'db1', 'Total', '--formula', 'prop("Price") + 1']);
+    expect(databases.updateProperty).toHaveBeenCalledWith(expect.objectContaining({ id: 'db1', propertyId: 'Total', formula: 'prop("Price") + 1' }));
+  });
+
   it('properties update keeps an option by "id=Name" and can clear the description', async () => {
     const { databases } = makeClient();
     await run(['properties', 'update', 'db1', 'Status', '--options', 'o_tr=Being tracked,Dropped', '--clear-description']);

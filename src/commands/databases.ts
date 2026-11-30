@@ -442,12 +442,13 @@ function createPropertiesCommand(): Command {
     .option('--type <type>', 'New type (not for the title property)')
     .option('--options <list>', 'The full option list, comma-separated; prefix "optionId=" to keep an existing option')
     .option('--description <text>', 'New description')
+    .option('--formula <text>', 'A formula property\'s new formula, e.g. \'prop("Price") * prop("Qty")\'')
     .option('--clear-description', 'Remove the description')
     .action(
       async (
         databaseId: string,
         property: string,
-        options: { name?: string; type?: string; options?: string; description?: string; clearDescription?: boolean },
+        options: { name?: string; type?: string; options?: string; description?: string; clearDescription?: boolean; formula?: string },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
@@ -464,6 +465,7 @@ function createPropertiesCommand(): Command {
             type: options.type === undefined ? undefined : parsePropertyType(options.type),
             description: options.clearDescription ? null : options.description,
             options: parsedOptions,
+            ...(options.formula !== undefined ? { formula: options.formula } : {}),
           });
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
