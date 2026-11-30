@@ -433,14 +433,10 @@ function createPropertiesCommand(): Command {
           if (isFormula && !options.formula) throw new Error('--type formula needs --formula, e.g. --formula \'prop("Price") * prop("Qty")\'');
           if (!isFormula && options.formula) throw new Error('--formula applies to --type formula only');
           const client = getClient();
-          const result = await client.databases.addProperty({
-            id: databaseId,
-            name: options.name,
-            type: isFormula ? 'formula' : parsePropertyType(options.type),
-            description: options.description,
-            options: parseOptions(options.options),
-            ...(isFormula ? { formula: options.formula } : {}),
-          });
+          const base = { id: databaseId, name: options.name, description: options.description, options: parseOptions(options.options) };
+          const result = await client.databases.addProperty(
+            isFormula ? { ...base, type: 'formula', formula: options.formula! } : { ...base, type: parsePropertyType(options.type) },
+          );
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
             const formula = result.property.formula?.text ? `  = ${result.property.formula.text}` : '';
