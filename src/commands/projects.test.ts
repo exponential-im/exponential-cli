@@ -22,6 +22,20 @@ function makeProject(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function makeUpdate(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'u1',
+    projectId: 'p1',
+    authorId: 'user1',
+    content: 'On track for the deadline.',
+    health: 'on-track',
+    createdAt: new Date('2026-12-10T09:00:00Z'),
+    updatedAt: new Date('2026-12-10T09:00:00Z'),
+    author: { id: 'user1', name: 'Dev', image: null },
+    ...overrides,
+  };
+}
+
 function makeClient(options: { project?: Record<string, unknown> } = {}) {
   const calls = {
     list: vi.fn().mockResolvedValue([makeProject()]),
@@ -29,11 +43,19 @@ function makeClient(options: { project?: Record<string, unknown> } = {}) {
     create: vi.fn().mockResolvedValue(makeProject({ id: 'p2', name: 'Launch' })),
     update: vi.fn().mockResolvedValue(makeProject()),
     deleteProject: vi.fn().mockResolvedValue(makeProject()),
+    updatesList: vi.fn().mockResolvedValue([makeUpdate()]),
+    updatesAdd: vi.fn().mockResolvedValue(makeUpdate({ id: 'u2', health: 'at-risk' })),
+    updatesDelete: vi.fn().mockResolvedValue({ id: 'u1' }),
     workspaceList: vi
       .fn()
       .mockResolvedValue([{ id: 'ws1', slug: 'clear', name: 'CLEAR' }]),
   };
   const client = {
+    projectUpdates: {
+      list: calls.updatesList,
+      add: calls.updatesAdd,
+      delete: calls.updatesDelete,
+    },
     projects: {
       list: calls.list,
       get: calls.get,
@@ -285,5 +307,52 @@ describe('projects create', () => {
     await run(['create', '--name', 'Launch', '--personal', '--json']);
 
     expect(jsonFromLog(log)).toMatchObject({ id: 'p2', name: 'Launch' });
+  });
+});
+
+describe('projects updates', () => {
+  it('lists updates for a project given by slug, resolving its cuid first', async () => {
+    const calls = makeClient();
+
+    await run(['updates', 'list', '--project', 'kr-support', '--limit', '3']);
+
+    expect(calls.get).toHaveBeenCalledWith('kr-support');
+    expect(calls.updatesList).toHaveBeenCalledWith('p1', { limit: 3 });
+  });
+
+  it('posts an update with its health and trimmed message', async () => {
+    const calls = makeClient();
+
+    await run([
+      'updates', 'add', '--project', 'p1', '--health', 'at-risk',
+      '-m', "  Waiting on the partner's written yes.  ",
+    ]);
+
+    expect(calls.updatesAdd).toHaveBeenCalledWith({
+      projectId: 'p1',
+      content: "Waiting on the partner's written yes.",
+      health: 'at-risk',
+    });
+  });
+
+  it('refuses an unknown health before calling the server', async () => {
+    const calls = makeClient();
+
+    await run(['updates', 'add', '--project', 'p1', '--health', 'great', '-m', 'Fine']);
+
+    expect(calls.get).not.toHaveBeenCalled();
+    expect(calls.updatesAdd).not.toHaveBeenCalled();
+    const printed = String(
+      vi.mocked(console.error).mock.calls.concat(vi.mocked(console.log).mock.calls),
+    );
+    expect(printed).toContain('Valid: on-track, at-risk, off-track');
+  });
+
+  it('deletes an update by id', async () => {
+    const calls = makeClient();
+
+    await run(['updates', 'delete', '--id', 'u1']);
+
+    expect(calls.updatesDelete).toHaveBeenCalledWith('u1');
   });
 });
