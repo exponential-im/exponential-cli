@@ -370,6 +370,13 @@ exponential decisions draft reject <cuid>
 # Agent keys can't confirm. Works on already-confirmed decisions too.
 # A draft's D-number can't be looked up until it's confirmed, so pass its id.
 exponential decisions confirm <cuid> --status ACCEPTED
+
+# Discuss a decision: one flat thread. --decision takes an id or a D-number
+# (a draft: its id). More under "Comments and @mentions".
+exponential decisions comment list   --decision D-0006
+exponential decisions comment add    --decision D-0006 -m "Agreed, with one caveat"
+exponential decisions comment update --comment-id <comment-cuid> -m "Edited"
+exponential decisions comment rm     --comment-id <comment-cuid>
 ```
 
 `--from-file` takes a JSON array (or `{"decisions": [...]}`), each entry a create
@@ -697,7 +704,7 @@ An import never renames a position or removes a holder.
 
 ### Comments and @mentions
 
-Features, tickets, actions, pages, and goals all take comments:
+Features, tickets, actions, pages, goals, and decisions all take comments:
 
 ```bash
 exponential features comment list --feature <feature-id>
@@ -705,6 +712,7 @@ exponential features comment add  --feature <feature-id> -m "Looks good to me"
 exponential tickets  comment add  --id <ticket-id>       -m "Reproduced on staging"
 exponential pages    comment add  --page <page-id>       -m "Needs a diagram"
 exponential goals    comment add  --goal 42              -m "On track for Q3"
+exponential decisions comment add --decision D-0042      -m "Agreed, with one caveat"
 ```
 
 A mention is the literal markup `@[Display Name](userId)` — writing plain `@andi`
@@ -737,6 +745,11 @@ exponential pages comment resolve --page <page-id> --thread <thread-id>
 
 The JSON output carries the new thread's `threadId` and an `anchor` object;
 `anchor.anchored` is false only when you can view the page but not edit it.
+
+A decision has one flat thread: `decisions comment list|add|update|rm`, with no
+replies. `--decision` takes a row id or a label (`D-0042`); a draft has no label
+yet, so pass its id. `list` and `add` read the decision from `--workspace`, or
+your default workspace.
 
 Editing and deleting are author-only. Find ids with `exponential search "<text>"`.
 
