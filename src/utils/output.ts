@@ -56,6 +56,7 @@ import type {
   GoalComment,
   FeatureComment,
   PageComment,
+  DecisionComment,
   TicketDependencyEdge,
   TicketDetail,
   TicketDecision,
@@ -721,7 +722,8 @@ export function outputStagesJson(stages: PipelineStage[]): void {
 // ─── Comment output ────────────────────────────────────────
 
 // Two comment shapes exist server-side and both reach the CLI: actions,
-// tickets and goals use `{ authorId, content, author }`; features and pages use
+// tickets and goals use `{ authorId, content, author }`; features, pages and
+// decisions use
 // `{ createdById, body, createdBy }`. Rather than teach every caller which is
 // which, normalize once here — output is identical either way.
 type AnyComment =
@@ -729,9 +731,10 @@ type AnyComment =
   | TicketComment
   | GoalComment
   | FeatureComment
-  | PageComment;
+  | PageComment
+  | DecisionComment;
 
-const COMMENT_PARENT_KEYS = ['actionId', 'ticketId', 'goalId', 'featureId', 'pageId'] as const;
+const COMMENT_PARENT_KEYS = ['actionId', 'ticketId', 'goalId', 'featureId', 'pageId', 'decisionId'] as const;
 
 interface NormalizedComment {
   id: string;

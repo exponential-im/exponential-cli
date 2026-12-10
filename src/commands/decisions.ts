@@ -13,6 +13,7 @@ import type {
 } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { parseOccurrenceRef } from './ceremonies.js';
+import { createDecisionCommentsCommand } from './decisionComments.js';
 import {
   applyDecisionTagChanges,
   hasTagChanges,
@@ -1371,6 +1372,7 @@ export function createDecisionsCommand(): Command {
     );
 
   decisions.addCommand(drafts);
+  decisions.addCommand(createDecisionCommentsCommand());
 
   return decisions;
 }
