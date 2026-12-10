@@ -465,6 +465,11 @@ exponential projects update --id <cuid> --product none
 
 # Refuses while the project still has actions or OKR links
 exponential projects delete --id <cuid> [--force]
+
+# Project updates: the short posted status on the project's Overview tab
+exponential projects updates add --project <cuid|slug> --health at-risk -m "Waiting on the partner's written yes."
+exponential projects updates list --project <cuid|slug> [--limit 5]
+exponential projects updates delete --id <update-cuid>
 ```
 
 ### Products, tickets, epics and user stories
