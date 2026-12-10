@@ -370,6 +370,13 @@ exponential decisions draft reject <cuid>
 # Agent keys can't confirm. Works on already-confirmed decisions too.
 # A draft's D-number can't be looked up until it's confirmed, so pass its id.
 exponential decisions confirm <cuid> --status ACCEPTED
+
+# Discuss a decision: one flat thread. --decision takes an id or a D-number
+# (a draft: its id). More under "Comments and @mentions".
+exponential decisions comment list   --decision D-0006
+exponential decisions comment add    --decision D-0006 -m "Agreed, with one caveat"
+exponential decisions comment update --comment-id <comment-cuid> -m "Edited"
+exponential decisions comment rm     --comment-id <comment-cuid>
 ```
 
 `--from-file` takes a JSON array (or `{"decisions": [...]}`), each entry a create
@@ -465,6 +472,11 @@ exponential projects update --id <cuid> --product none
 
 # Refuses while the project still has actions or OKR links
 exponential projects delete --id <cuid> [--force]
+
+# Project updates: the short posted status on the project's Overview tab
+exponential projects updates add --project <cuid|slug> --health at-risk -m "Waiting on the partner's written yes."
+exponential projects updates list --project <cuid|slug> [--limit 5]
+exponential projects updates delete --id <update-cuid>
 ```
 
 ### Products, tickets, epics and user stories

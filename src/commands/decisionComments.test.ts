@@ -58,6 +58,7 @@ function makeClient() {
 async function run(args: string[]) {
   const cmd = createDecisionCommentsCommand();
   cmd.exitOverride();
+  cmd.commands.forEach((sub) => sub.exitOverride());
   cmd.option('--json');
   await cmd.parseAsync(args, { from: 'user' });
 }

@@ -1,5 +1,10 @@
 import { Command } from 'commander';
-import type { ProjectPriority, ProjectStatus } from 'exponential-sdk';
+import type {
+  ProjectPriority,
+  ProjectStatus,
+  ProjectUpdate,
+  ProjectUpdateHealth,
+} from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
 import { resolveWorkspaceId } from '../utils/resolve.js';
@@ -48,6 +53,28 @@ function validateProjectPriority(
     );
   }
   return value as ProjectPriority;
+}
+
+const PROJECT_UPDATE_HEALTHS: ProjectUpdateHealth[] = [
+  'on-track',
+  'at-risk',
+  'off-track',
+];
+
+function validateProjectUpdateHealth(value: string): ProjectUpdateHealth {
+  if (!(PROJECT_UPDATE_HEALTHS as string[]).includes(value)) {
+    throw new Error(
+      `Invalid health "${value}". Valid: ${PROJECT_UPDATE_HEALTHS.join(', ')}`,
+    );
+  }
+  return value as ProjectUpdateHealth;
+}
+
+function printProjectUpdate(update: ProjectUpdate): void {
+  const author = update.author?.name ?? 'Someone';
+  const when = new Date(update.createdAt).toISOString().slice(0, 16).replace('T', ' ');
+  console.log(`[${update.health}] ${author} · ${when} UTC · ${update.id}`);
+  console.log(update.content);
 }
 
 export function createProjectsCommand(): Command {
@@ -286,6 +313,100 @@ export function createProjectsCommand(): Command {
             console.log(`  ${actions.length} action(s) went with it`);
           }
         }
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
+
+  // A project update is the short posted status at the top of the Status
+  // card on the project's Overview tab: where it stands, with a health value.
+  const updates = projects
+    .command('updates')
+    .description(
+      'Project updates: the short posted status ("where it stands") shown on ' +
+        "the project's Overview tab",
+    );
+
+  updates
+    .command('list')
+    .description("List a project's updates, newest first")
+    .requiredOption('--project <cuid|slug>', 'Project CUID or slug')
+    .option('--limit <n>', 'How many to return (1-50, default 10)')
+    .action(async (options: { project: string; limit?: string }, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const limit = options.limit === undefined ? undefined : Number(options.limit);
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 50)) {
+          throw new Error('--limit must be a whole number from 1 to 50');
+        }
+        const client = getClient();
+        // The server takes the project's cuid; resolve a slug first.
+        const project = await client.projects.get(options.project);
+        const list = await client.projectUpdates.list(project.id, { limit });
+        if (useJson) console.log(JSON.stringify(list, null, 2));
+        else if (list.length === 0) console.log('No updates posted yet.');
+        else {
+          list.forEach((update, index) => {
+            if (index > 0) console.log('');
+            printProjectUpdate(update);
+          });
+        }
+      } catch (error) {
+        handleError(error, useJson);
+      }
+    });
+
+  updates
+    .command('add')
+    .description(
+      'Post an update: one or two sentences on where the project stands and ' +
+        'what it waits on. Needs edit access to the project.',
+    )
+    .requiredOption('--project <cuid|slug>', 'Project CUID or slug')
+    .requiredOption('-m, --message <text>', 'The update, in Markdown')
+    .requiredOption('--health <health>', `Health: ${PROJECT_UPDATE_HEALTHS.join(', ')}`)
+    .action(
+      async (
+        options: { project: string; message: string; health: string },
+        cmd: Command,
+      ) => {
+        const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+        const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+        try {
+          const health = validateProjectUpdateHealth(options.health);
+          const content = options.message.trim();
+          if (!content) throw new Error('--message must not be empty');
+          const client = getClient();
+          const project = await client.projects.get(options.project);
+          const update = await client.projectUpdates.add({
+            projectId: project.id,
+            content,
+            health,
+          });
+          if (useJson) console.log(JSON.stringify(update, null, 2));
+          else {
+            console.log(`✓ Update posted on "${project.name}"`);
+            printProjectUpdate(update);
+          }
+        } catch (error) {
+          handleError(error, useJson);
+        }
+      },
+    );
+
+  updates
+    .command('delete')
+    .description('Delete one of your own updates. There is no undo.')
+    .requiredOption('--id <cuid>', 'Update CUID')
+    .action(async (options: { id: string }, cmd: Command) => {
+      const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
+      const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
+      try {
+        const client = getClient();
+        await client.projectUpdates.delete(options.id);
+        if (useJson) console.log(JSON.stringify({ deleted: true, id: options.id }, null, 2));
+        else console.log('✓ Update deleted');
       } catch (error) {
         handleError(error, useJson);
       }
