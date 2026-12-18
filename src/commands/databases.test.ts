@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   buildListView,
+  parseTotals,
   resolveView,
   createDatabasesCommand,
   parseCsvMapping,
@@ -257,6 +258,15 @@ describe('changing views', () => {
     });
   });
 
+  it('views update --totals resolves property names and checks the function; --clear-totals empties them', async () => {
+    const { databases } = makeClient();
+    await run(['views', 'update', 'db1', 'Table', '--totals', 'Score=sum', '--totals', 'Name=count']);
+    expect(databases.views.update).toHaveBeenLastCalledWith({ id: 'db1', viewId: 'v1', patch: { totals: { [SCORE]: 'sum', [TITLE]: 'count' } } });
+    await run(['views', 'update', 'db1', 'Table', '--clear-totals']);
+    expect(databases.views.update).toHaveBeenLastCalledWith({ id: 'db1', viewId: 'v1', patch: { totals: {} } });
+    expect(() => parseTotals(makeDatabase(), ['Score=median'])).toThrow(/count, sum, avg, min, max/);
+  });
+
   it('views remove and reorder resolve names to ids', async () => {
     const second = { id: 'v2', name: 'Tracked', layout: 'table' as const, filters: [], hiddenPropertyIds: [], propertyOrder: [] };
     const { databases } = makeClient();
@@ -302,6 +312,27 @@ describe('databases commands', () => {
       description: undefined,
       options: [{ name: 'Not measured' }, { name: 'Tracked', color: 'green' }],
     });
+  });
+
+  it('properties add --type formula sends the formula text; --type formula without --formula is refused', async () => {
+    const { databases } = makeClient();
+    databases.addProperty.mockResolvedValue({ property: { id: 'pf', name: 'Total', type: 'formula', formula: { expression: { kind: 'num', value: 1 }, text: 'prop("Price") * prop("Qty")' } } });
+    await run(['properties', 'add', 'db1', '--name', 'Total', '--type', 'formula', '--formula', 'prop("Price") * prop("Qty")']);
+    expect(databases.addProperty).toHaveBeenCalledWith({
+      id: 'db1',
+      name: 'Total',
+      type: 'formula',
+      description: undefined,
+      options: undefined,
+      formula: 'prop("Price") * prop("Qty")',
+    });
+    await expect(run(['properties', 'add', 'db1', '--name', 'Total', '--type', 'formula'])).rejects.toThrow();
+  });
+
+  it('properties update --formula sends the new formula', async () => {
+    const { databases } = makeClient();
+    await run(['properties', 'update', 'db1', 'Total', '--formula', 'prop("Price") + 1']);
+    expect(databases.updateProperty).toHaveBeenCalledWith(expect.objectContaining({ id: 'db1', propertyId: 'Total', formula: 'prop("Price") + 1' }));
   });
 
   it('properties update keeps an option by "id=Name" and can clear the description', async () => {

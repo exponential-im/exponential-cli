@@ -10,6 +10,7 @@ import type {
   SelectOptionInput,
   CsvMapping,
   ViewPatch,
+  TotalFunction,
 } from 'exponential-sdk';
 import { getClient } from '../client/index.js';
 import { handleError } from '../utils/errors.js';
@@ -247,6 +248,24 @@ export function buildListView(
   };
 }
 
+const TOTAL_FUNCTIONS: TotalFunction[] = ['count', 'sum', 'avg', 'min', 'max'];
+
+/**
+ * `--totals Total=sum` (repeatable): column totals by property name or id.
+ * count works on any column; sum, avg, min and max on a number or formula.
+ */
+export function parseTotals(database: Database, pairs: string[]): Record<string, TotalFunction> {
+  const totals: Record<string, TotalFunction> = {};
+  for (const pair of pairs) {
+    const at = pair.lastIndexOf('=');
+    if (at <= 0) throw new Error(`--totals expects Property=${TOTAL_FUNCTIONS.join('|')}, got "${pair}"`);
+    const fn = pair.slice(at + 1).trim().toLowerCase() as TotalFunction;
+    if (!TOTAL_FUNCTIONS.includes(fn)) throw new Error(`--totals takes ${TOTAL_FUNCTIONS.join(', ')} (got "${pair.slice(at + 1)}")`);
+    totals[resolveProperty(database, pair.slice(0, at)).id] = fn;
+  }
+  return totals;
+}
+
 /** Append a marker line to a page body (a new block at the end). */
 async function appendMarker(pageId: string, marker: string, note: string): Promise<void> {
   const client = getClient();
@@ -393,31 +412,37 @@ function createPropertiesCommand(): Command {
 
   properties
     .command('add <databaseId>')
-    .description(`Add a property. Types: ${ADDABLE_TYPES.join(', ')} (title exists from creation; relation arrives with V3).`)
+    .description(
+      `Add a property. Types: ${ADDABLE_TYPES.join(', ')}, formula (title exists from creation; relation arrives with V3). A formula computes a number from the row's number or formula properties: --type formula --formula 'prop("Price") * prop("Qty")' (numbers, prop("Name"), + - * / and parentheses).`,
+    )
     .requiredOption('--name <name>', 'Property name')
     .requiredOption('--type <type>', 'Property type')
     .option('--options <list>', 'select/multiSelect options, comma-separated; "Name:color" picks a palette colour')
+    .option('--formula <text>', 'formula only: e.g. \'prop("Price") * prop("Qty")\'')
     .option('--description <text>', 'What the property means')
     .action(
       async (
         databaseId: string,
-        options: { name: string; type: string; options?: string; description?: string },
+        options: { name: string; type: string; options?: string; formula?: string; description?: string },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
         const useJson = shouldUseJson(globalOpts.json, globalOpts.pretty);
         try {
-          const result = await getClient().databases.addProperty({
-            id: databaseId,
-            name: options.name,
-            type: parsePropertyType(options.type),
-            description: options.description,
-            options: parseOptions(options.options),
-          });
+          const isFormula = options.type === 'formula';
+          if (isFormula && !options.formula) throw new Error('--type formula needs --formula, e.g. --formula \'prop("Price") * prop("Qty")\'');
+          if (!isFormula && options.formula) throw new Error('--formula applies to --type formula only');
+          const client = getClient();
+          const base = { id: databaseId, name: options.name, description: options.description, options: parseOptions(options.options) };
+          const result = await client.databases.addProperty(
+            isFormula ? { ...base, type: 'formula', formula: options.formula! } : { ...base, type: parsePropertyType(options.type) },
+          );
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
-            console.log(`\n✓ Property "${result.property.name}" (${result.property.type}) added — id ${result.property.id}`);
-            outputDatabasePretty(result.database);
+            const formula = result.property.formula?.text ? `  = ${result.property.formula.text}` : '';
+            console.log(`\n✓ Property "${result.property.name}" (${result.property.type}) added — id ${result.property.id}${formula}`);
+            // The server returns only the changed property; read the database to show it.
+            outputDatabasePretty(result.database ?? (await client.databases.get(databaseId)));
           }
         } catch (error) {
           handleError(error, useJson);
@@ -432,12 +457,13 @@ function createPropertiesCommand(): Command {
     .option('--type <type>', 'New type (not for the title property)')
     .option('--options <list>', 'The full option list, comma-separated; prefix "optionId=" to keep an existing option')
     .option('--description <text>', 'New description')
+    .option('--formula <text>', 'A formula property\'s new formula, e.g. \'prop("Price") * prop("Qty")\'')
     .option('--clear-description', 'Remove the description')
     .action(
       async (
         databaseId: string,
         property: string,
-        options: { name?: string; type?: string; options?: string; description?: string; clearDescription?: boolean },
+        options: { name?: string; type?: string; options?: string; description?: string; clearDescription?: boolean; formula?: string },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
@@ -454,11 +480,12 @@ function createPropertiesCommand(): Command {
             type: options.type === undefined ? undefined : parsePropertyType(options.type),
             description: options.clearDescription ? null : options.description,
             options: parsedOptions,
+            ...(options.formula !== undefined ? { formula: options.formula } : {}),
           });
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else {
             console.log(`\n✓ Property "${result.property.name}" updated`);
-            outputDatabasePretty(result.database);
+            outputDatabasePretty(result.database ?? (await getClient().databases.get(databaseId)));
           }
         } catch (error) {
           handleError(error, useJson);
@@ -573,11 +600,23 @@ function createViewsCommand(): Command {
     .option('--clear-sort', 'Remove the sort')
     .option('--hide <property>', 'Hide a column (repeatable); replaces the hidden set', collect, [])
     .option('--show-all', 'Hide no columns')
+    .option('--totals <Property=fn>', 'A column total (repeatable): count, sum, avg, min or max; replaces the view\'s totals', collect, [])
+    .option('--clear-totals', 'Remove every column total')
     .action(
       async (
         databaseId: string,
         viewKey: string,
-        options: { name?: string; filter: string[]; clearFilters?: boolean; sort?: string; clearSort?: boolean; hide: string[]; showAll?: boolean },
+        options: {
+          name?: string;
+          filter: string[];
+          clearFilters?: boolean;
+          sort?: string;
+          clearSort?: boolean;
+          hide: string[];
+          showAll?: boolean;
+          totals: string[];
+          clearTotals?: boolean;
+        },
         cmd: Command,
       ) => {
         const globalOpts = cmd.optsWithGlobals() as GlobalOptions;
@@ -594,7 +633,9 @@ function createViewsCommand(): Command {
           else if (options.sort) patch.sort = resolveSort(database, options.sort);
           if (options.showAll) patch.hiddenPropertyIds = [];
           else if (options.hide.length) patch.hiddenPropertyIds = options.hide.map((key) => resolveProperty(database, key).id);
-          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide or a --clear option');
+          if (options.clearTotals) patch.totals = {};
+          else if (options.totals.length) patch.totals = parseTotals(database, options.totals);
+          if (Object.keys(patch).length === 0) throw new Error('Nothing to change: pass --name, --filter, --sort, --hide, --totals or a --clear option');
           const result = await client.databases.views.update({ id: databaseId, viewId: view.id, patch });
           if (useJson) console.log(JSON.stringify(result, null, 2));
           else console.log(`\n✓ View "${result.view.name}" updated  ${chalk.gray(result.view.id)}\n`);
