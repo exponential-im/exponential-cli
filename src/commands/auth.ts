@@ -12,7 +12,14 @@ import {
   TOKEN_ENV,
 } from '../config/index.js';
 import { getClient, resetClient } from '../client/index.js';
-import { handleError } from '../utils/errors.js';
+import { ExponentialError, handleError } from '../utils/errors.js';
+import {
+  DEFAULT_API_URL,
+  loginCommand,
+  promptHidden,
+  tokenHelpLines,
+  tokenShapeProblem,
+} from '../utils/token.js';
 
 function describeSource(): string {
   const source = getCredentialSource();
@@ -27,18 +34,51 @@ export function createAuthCommand(): Command {
 
   auth
     .command('login')
-    .description(`Configure CLI with your API token or an external-agent key (or set ${TOKEN_ENV} instead)`)
-    .requiredOption('--token <token>', 'Personal JWT from /settings/api-keys, or an external-agent key (exp_agent_...)')
-    .requiredOption('--api-url <url>', 'API URL (e.g., https://www.exponential.im)')
-    .action(async (options: { token: string; apiUrl: string }) => {
+    .description(`Save the token the CLI signs in with (or set ${TOKEN_ENV} instead)`)
+    .option('--token <token>', 'Personal JWT or agent key (exp_agent_...). Leave it out to be asked for it with hidden input, which keeps it out of shell history')
+    .requiredOption('--api-url <url>', `API URL (e.g., ${DEFAULT_API_URL})`)
+    .addHelpText('after', [
+      '',
+      'Which token:',
+      ...tokenHelpLines(undefined).map((line) => `  ${line}`),
+      '  The page is on the host you log in to: <api-url>/settings/api-keys.',
+      '  Anything else (for example a hex key) is refused and nothing is saved.',
+      '',
+      'Example:',
+      `  $ ${loginCommand(undefined)}`,
+      '  Token: (hidden)',
+    ].join('\n'))
+    .action(async (options: { token?: string; apiUrl: string }) => {
+      let apiUrl: string;
+      let token: string;
+      // Check the token before anything is saved: a refusal leaves the
+      // config as it was.
       try {
-        const apiUrl = normalizeApiUrl(options.apiUrl);
+        apiUrl = normalizeApiUrl(options.apiUrl);
+        if (options.token === undefined) {
+          for (const line of tokenHelpLines(apiUrl)) console.error(chalk.gray(line));
+          token = await promptHidden('Token (hidden): ');
+        } else {
+          token = options.token.trim();
+        }
+        const problem = tokenShapeProblem(token);
+        if (problem) {
+          throw new ExponentialError(
+            `${problem} Nothing was saved.`,
+            'INVALID_TOKEN',
+            tokenHelpLines(apiUrl).join('\n  '),
+          );
+        }
+      } catch (error) {
+        handleError(error);
+      }
 
+      try {
         // The token is stored as-is: a JWT and an exp_agent_ key are both
         // opaque here, and expiry is the server's call (tokenExpiry stays unset).
         setConfig({
-          token: options.token,
-          apiUrl: apiUrl,
+          token,
+          apiUrl,
         });
 
         // Reset client to use new config
@@ -47,7 +87,7 @@ export function createAuthCommand(): Command {
         // Validate the token just given by trying to list workspaces. Built
         // directly, not via getClient(), which would prefer EXPONENTIAL_TOKEN.
         console.log(chalk.gray('Validating token...'));
-        const client = new ExponentialClient({ token: options.token, apiUrl });
+        const client = new ExponentialClient({ token, apiUrl });
         await client.workspaces.list();
 
         console.log(chalk.green('Successfully authenticated!'));
@@ -85,7 +125,7 @@ export function createAuthCommand(): Command {
           console.log(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'Not authenticated' } }, null, 2));
         } else {
           console.log(chalk.yellow('Not authenticated.'));
-          console.log(chalk.gray('Run: exponential auth login --token <jwt-or-agent-key> --api-url <url>'));
+          console.log(chalk.gray(`Run: ${loginCommand(getConfig().apiUrl)}`));
           console.log(chalk.gray(`Or set ${TOKEN_ENV} (and EXPONENTIAL_API_URL when nothing is saved).`));
         }
         process.exit(1);

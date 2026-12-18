@@ -1,5 +1,7 @@
 import chalk from 'chalk';
 import { isTRPCError } from '../client/index.js';
+import { getConfig } from '../config/index.js';
+import { loginCommand, tokenHelpLines } from './token.js';
 
 export class ExponentialError extends Error {
   constructor(
@@ -11,6 +13,25 @@ export class ExponentialError extends Error {
     super(message);
     this.name = 'ExponentialError';
   }
+}
+
+/**
+ * Says which token to get, where, what it looks like, and the exact command
+ * for the host in use. Without this a person with an expired token had to ask
+ * whether the token was hex or a JWT.
+ */
+function unauthorizedSuggestion(): string {
+  let apiUrl: string | undefined;
+  try {
+    apiUrl = getConfig().apiUrl;
+  } catch {
+    apiUrl = undefined;
+  }
+  return [
+    `Run: ${loginCommand(apiUrl)}`,
+    'It asks for the token and hides what you type.',
+    ...tokenHelpLines(apiUrl),
+  ].join('\n  ');
 }
 
 export function handleError(error: unknown, json: boolean = false): never {
@@ -40,7 +61,7 @@ export function handleError(error: unknown, json: boolean = false): never {
     switch (code) {
       case 'UNAUTHORIZED':
         message = 'Authentication failed. Your token may have expired.';
-        suggestion = 'Run: exponential auth login --token <new-token> --api-url <url>';
+        suggestion = unauthorizedSuggestion();
         break;
       case 'NOT_FOUND':
         // The server says what was not found ("Page not found"); keep it.

@@ -23,18 +23,30 @@ npx exponential-cli --help
 ### 1. Generate an API Token
 
 1. Log into Exponential
-2. Navigate to `/settings/api-keys`
-3. Create a new API key with type "JWT"
-4. Copy the generated token
+2. Open `/settings/api-keys` (for example https://www.exponential.im/settings/api-keys)
+3. Create a new API key. Choose the type **JWT Token**, not **Hex Key**. The page selects Hex Key first
+4. Copy the token. A JWT has three parts separated by dots and starts with `eyJ`
 
 ### 2. Configure the CLI
 
 ```bash
-exponential auth login --token <your-jwt-token> --api-url https://www.exponential.im
+exponential auth login --api-url https://www.exponential.im
 ```
 
-An external-agent key (`exp_agent_...`) works the same way: the CLI stores any
-token as-is and leaves expiry to the server.
+The CLI says which token to use, then asks for it. What you type is hidden, so the
+token stays out of your shell history. You can also pipe the token in
+(`pbpaste | exponential auth login --api-url …`) or give it with `--token <token>`.
+
+Login checks the shape of the token before it saves anything. It accepts a JWT or an
+external-agent key (`exp_agent_...`). It refuses anything else (for example a hex key),
+says what it expected, and keeps the saved config as it was.
+
+An external-agent key works the same way as a JWT. The CLI stores the token as-is
+and leaves expiry to the server.
+
+When a token expires, each command fails with `Error [UNAUTHORIZED]`. The message
+gives the login command for your API URL, the page to get a new JWT from, and what
+a JWT looks like.
 
 #### Or: credentials from the environment
 
@@ -61,7 +73,10 @@ exponential auth whoami
 ### Authentication
 
 ```bash
-# Login with a personal JWT or an external-agent key (exp_agent_...)
+# Login: asks for a personal JWT (from <url>/settings/api-keys, type "JWT Token") with hidden input
+exponential auth login --api-url <url>
+
+# ...or give the token: a personal JWT (eyJ...) or an external-agent key (exp_agent_...)
 exponential auth login --token <jwt-or-agent-key> --api-url <url>
 
 # ...or set EXPONENTIAL_TOKEN (and EXPONENTIAL_API_URL) instead of logging in
