@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { TRPCClientError } from 'exponential-sdk';
 import { handleError } from './errors.js';
 
+const config = vi.hoisted(() => ({ apiUrl: 'https://www.exponential.im' as string | undefined }));
+vi.mock('../config/index.js', () => ({
+  getConfig: () => ({ apiUrl: config.apiUrl }),
+}));
+
 /**
  * The server words a FORBIDDEN so the person holding the token can act on it
  * (which account was refused, what it lacks, who can grant it). The CLI used
@@ -64,5 +69,31 @@ describe('handleError', () => {
     stderr.mockClear();
     expect(() => handleError(trpcError('NOT_FOUND', ''))).toThrow('exit');
     expect(stderr.mock.calls.map((c) => String(c[0])).join('\n')).toContain('Resource not found');
+  });
+
+  /**
+   * A person whose JWT expired had to ask "hex or JWT?". The suggestion now
+   * names the token, the page on the configured host, what a JWT looks like
+   * and the full command.
+   */
+  it('UNAUTHORIZED says which token, where, what it looks like, and the command', () => {
+    config.apiUrl = 'http://localhost:3000';
+    expect(() => handleError(trpcError('UNAUTHORIZED', 'UNAUTHORIZED'))).toThrow('exit');
+
+    const printed = stderr.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(printed).toContain('Your token may have expired');
+    expect(printed).toContain('exponential auth login --api-url http://localhost:3000');
+    expect(printed).toContain('personal JWT from http://localhost:3000/settings/api-keys');
+    expect(printed).toContain('three parts separated by dots');
+    expect(printed).toContain('"eyJ"');
+  });
+
+  it('UNAUTHORIZED falls back to www.exponential.im with no API URL saved', () => {
+    config.apiUrl = undefined;
+    expect(() => handleError(trpcError('UNAUTHORIZED', ''), true)).toThrow('exit');
+
+    const json = JSON.parse(String(stdout.mock.calls[0]?.[0])) as { error: { suggestion: string } };
+    expect(json.error.suggestion).toContain('exponential auth login --api-url https://www.exponential.im');
+    expect(json.error.suggestion).toContain('https://www.exponential.im/settings/api-keys');
   });
 });

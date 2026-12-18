@@ -1,11 +1,12 @@
 import { ExponentialClient } from 'exponential-sdk';
 import { getConfig, isAuthenticated } from '../config/index.js';
+import { loginCommand } from '../utils/token.js';
 
 let clientInstance: ExponentialClient | null = null;
 
 export function getClient() {
   if (!isAuthenticated()) {
-    throw new Error('Not authenticated. Run: exponential auth login --token <your-jwt-or-agent-key> --api-url <url>, or set EXPONENTIAL_TOKEN');
+    throw new Error(`Not authenticated. Run: ${loginCommand(getConfig().apiUrl)} (it asks for a personal JWT), or set EXPONENTIAL_TOKEN`);
   }
 
   if (clientInstance) {
